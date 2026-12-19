@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>Teleport Ball</title>
+<meta name="claude:search" content="Retro minimalist 2D browser game prototype. The player is a ball that stands still and teleports with the space key toward the mouse cursor until the nearest wall. Reach the goal zone as fast as possible. Two levels, the second a circular map with a rotating radar line that chases the ball. Similar to a puzzle or speedrun game.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#050a05;--fg:#33ff66;--dim:#146b2c;--wall:#1d8f3f;--goal:#ffd23f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+html,body{margin:0;background:var(--bg);color:var(--fg);font-family:"Courier New",monospace}
+body{display:flex;flex-direction:column;align-items:center;padding:12px}
+#hud{width:min(1122px,100%);box-sizing:border-box;padding-left:0;display:flex;justify-content:space-between;font-size:18px;margin-bottom:6px}
+canvas{width:min(960px,100%);height:auto;border:2px solid var(--wall);cursor:crosshair;background:#000}
+#wrap{display:flex;gap:12px;width:min(1140px,100%);align-items:flex-start;justify-content:center}
+aside{width:150px;flex:none;display:flex;flex-direction:column;gap:6px}
+aside button{font:inherit;background:#000;color:var(--fg);border:2px solid var(--wall);padding:8px;cursor:pointer;text-align:left}
+aside button:hover:not(:disabled){background:var(--dim)}
+aside button:disabled{color:var(--dim);border-color:var(--dim);cursor:not-allowed}
+aside button.cur{border-color:var(--goal);color:var(--goal)}
+#lvl{display:flex;flex-direction:column;gap:6px}
+@media(max-width:900px){#wrap{flex-direction:column}aside{width:100%}}
+p{color:var(--dim);margin:8px 0 0;text-align:center}
+</style>
+</head>
+<body>
+<div id="hud"><span id="t">CZAS 0.00</span><span id="msg">SPACJA = teleport</span><span id="b">REKORD --</span></div>
+<div id="wrap"><aside><div id="lvl"></div></aside><canvas id="c" width="960" height="600"></canvas></div>
+<p>Mysz: kierunek · Spacja: teleport do najbliższej przeszkody · R: restart</p>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+const W=960,H=600,R=10;
+const B=[[-20,-20,1000,20],[-20,600,1000,20],[-20,0,20,600],[960,0,20,600]];
+// wall: [x,y,w,h,[ampX,ampY,okres_s,faza]] - ostatni element = ruch
+const CX=480,CY=300,RC=290,GAP=45,WMIN=14,WMAX=100,TURNS=1080,PG=180,OFF=[-999,-999,1,1],G=[CX-35,CY+175,70,70];
+let layers=[],thl=0,thb=0,pphi=0;
+const pol=(x,y)=>Math.atan2(x-CX,CY-y)*180/Math.PI;
+const polPt=(r,a)=>{a*=Math.PI/180;return{x:CX+r*Math.sin(a),y:CY-r*Math.cos(a)}};
+const near=(c,q,d)=>q.x>c[0]-d&&q.x<c[0]+c[2]+d&&q.y>c[1]-d&&q.y<c[1]+c[3]+d;
+const mk=(a,t)=>{const r0=t=='E'?45:110,r1=t=='E'?215:RC+5,c=polPt((r0+r1)/2,a),al=a*Math.PI/180;return{cx:c.x,cy:c.y,hw:(r1-r0)/2,hh:12,ux:Math.sin(al),uy:-Math.cos(al),a}};
+// przegrody od środka do krawędzi: E = przejście przy krawędzi, C = przejście przy środku
+const LAY=[[[90,'E'],[150,'C'],[210,'E'],[270,'C'],[330,'E']],
+[[60,'C'],[120,'E'],[180,'C'],[240,'E'],[300,'C']],
+[[40,'E'],[100,'C'],[160,'E'],[220,'C'],[280,'E'],[340,'C']],
+[[30,'C'],[90,'E'],[150,'C'],[240,'E'],[300,'C']]];
+function gen(){layers=LAY.map((l,L)=>l.map(([a,t])=>({...mk(a,t),L})))}
+function hitO(w,d){const dx=p.x-w.cx,dy=p.y-w.cy;return hit({x:dx*w.ux+dy*w.uy,y:-dx*w.uy+dy*w.ux},{x:d.x*w.ux+d.y*w.uy,y:-d.x*w.uy+d.y*w.ux},[-w.hw-R,-w.hh-R,2*w.hw+2*R,2*w.hh+2*R])}
+function hitC(w,d){const ox=p.x-w.cx,oy=p.y-w.cy,rr=w.rc+R,b=ox*d.x+oy*d.y,q=b*b-(ox*ox+oy*oy-rr*rr);if(q<0)return Infinity;const t=-b-Math.sqrt(q);return t<0?Infinity:t}
+function inW(w){if(w.rc)return Math.hypot(p.x-w.cx,p.y-w.cy)<w.rc+R;if(w.ux===undefined)return p.x>w[0]-R&&p.x<w[0]+w[2]+R&&p.y>w[1]-R&&p.y<w[1]+w[3]+R;const dx=p.x-w.cx,dy=p.y-w.cy;return Math.abs(dx*w.ux+dy*w.uy)<w.hw+R&&Math.abs(-dx*w.uy+dy*w.ux)<w.hh+R}
+function drawW(w){ctx.fillStyle='#1d8f3f';ctx.strokeStyle='#33ff66';ctx.lineWidth=1;
+ if(w.rc){ctx.beginPath();ctx.arc(w.cx,w.cy,w.rc,0,7);ctx.fill();ctx.stroke();return}
+ if(w.ux===undefined){ctx.fillRect(...w);ctx.strokeRect(w[0]+.5,w[1]+.5,w[2]-1,w[3]-1);return}
+ ctx.save();ctx.translate(w.cx,w.cy);ctx.rotate(Math.atan2(w.uy,w.ux));ctx.fillRect(-w.hw,-w.hh,2*w.hw,2*w.hh);const k=w.L>0?Math.min(1,Math.max(0,1-(thl-(w.a+360*(w.L-1)))/60)):0;if(k>0){ctx.fillStyle='rgba(170,255,190,'+(0.5*k).toFixed(3)+')';ctx.fillRect(-w.hw,-w.hh,2*w.hw,2*w.hh)}ctx.strokeRect(-w.hw,-w.hh,2*w.hw,2*w.hh);ctx.restore()}
+const layerAt=(a,T)=>T<a?0:Math.floor((T-a)/360)+1;
+function chase(dt){
+ const ph=pol(p.x,p.y);let df=ph-pphi;if(df>180)df-=360;if(df<-180)df+=360;pphi=ph;thb+=df;
+ if(thl<TURNS)thl=Math.min(TURNS,thl+Math.max(WMIN,Math.min(WMAX,(thb-GAP-thl)*2))*dt);{
+  const rad=Math.max(Math.hypot(p.x-CX,p.y-CY),R+1),m=Math.min(25,Math.asin(R/rad)*57.3+1);
+  const d=((thb-thl)%360+360)%360;if(d<m||d>360-m){die('ZŁAPANY!');return}}
+ msg('OBRÓT '+(thl/360).toFixed(1)+' / 3')}
+function pd(p,a,b){const dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1)));return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy)}
+function segD(a,b,c,d){const o=(p,q,r)=>(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x);if(o(a,b,c)*o(a,b,d)<0&&o(c,d,a)*o(c,d,b)<0)return 0;return Math.min(pd(a,c,d),pd(b,c,d),pd(c,a,b),pd(d,a,b))}
+function die(m){reset();msg(m);setTimeout(()=>{if(!started)msg('SPACJA = teleport')},1400)}
+const LEVELS=[
+{name:'1. PROSTY',start:{x:60,y:300},goal:[850,300,90,110],walls:B.concat([
+[200,0,30,380],[200,460,30,140],[400,0,30,70],[400,150,30,450],
+[600,0,30,300],[600,380,30,220],[300,200,40,40],[500,300,40,40],
+[700,100,40,40],[720,450,60,40],[780,200,100,30],[310,520,60,30]])},
+{name:'2. RADAR',circle:true,start:{x:CX+200*Math.sin(GAP*Math.PI/180),y:CY-200*Math.cos(GAP*Math.PI/180)},goal:OFF,walls:[]}
+];
+let li=0,walls=[],goal,start,bests=[null,null];
+function upd(){if(LEVELS[li].circle){walls=[{cx:CX,cy:CY,rc:30}];for(let L=0;L<4;L++)for(const o of layers[L])if(layerAt(o.a,thl)==L)walls.push(o);goal=thl>=720+PG?G:OFF;return}
+const t=performance.now()/1000;walls=LEVELS[li].walls.map(w=>{const m=w[4];if(!m)return w;const o=Math.sin(2*Math.PI*t/m[2]+m[3]);return[w[0]+m[0]*o,w[1]+m[1]*o,w[2],w[3]]})}
+let trail=[],p,time,started,done,best=null,mouse={x:W/2,y:H/2},last=0;
+function reset(){const L=LEVELS[li];goal=L.goal;start=L.start;best=bests[li];document.getElementById('b').textContent='REKORD '+(best===null?'--':best.toFixed(2));trail=[];p={...start};if(L.circle){gen();thl=0;pphi=pol(p.x,p.y);thb=pphi}upd();lock();time=0;started=false;done=false;msg('SPACJA = teleport');lock()}
+function msg(s){document.getElementById('msg').textContent=s}
+// ray vs rect (slab), returns entry t or Infinity
+function hit(o,d,r){
+  let t0=0,t1=Infinity;
+  for(const a of ['x','y']){
+    const i=a=='x'?0:1,lo=r[i],hi=r[i]+r[i+2],oo=o[a],dd=d[a];
+    if(Math.abs(dd)<1e-9){if(oo<lo||oo>hi)return Infinity;continue}
+    let a1=(lo-oo)/dd,a2=(hi-oo)/dd;if(a1>a2)[a1,a2]=[a2,a1];
+    t0=Math.max(t0,a1);t1=Math.min(t1,a2);if(t0>t1)return Infinity;
+  }
+  return t0;
+}
+function dir(){
+  const dx=mouse.x-p.x,dy=mouse.y-p.y,l=Math.hypot(dx,dy)||1;return{x:dx/l,y:dy/l};
+}
+// wall rects grown by ball radius; point-ray test is exact enough
+function cast(d){
+  let best=Infinity;
+  for(const w of walls){
+    best=Math.min(best,w.rc?hitC(w,d):w.ux===undefined?hit(p,d,[w[0]-R,w[1]-R,w[2]+2*R,w[3]+2*R]):hitO(w,d));
+  }
+  if(LEVELS[li].circle){const ox=p.x-CX,oy=p.y-CY,rr=RC-R,b=ox*d.x+oy*d.y,q=b*b-(ox*ox+oy*oy-rr*rr);if(q>=0)best=Math.min(best,-b+Math.sqrt(q))}
+  return Math.max(0,best-0.01);
+}
+function tp(){
+  if(done)return;
+  upd();const d=dir(),t=cast(d);
+  if(t===Infinity)return;
+  const from={x:p.x,y:p.y};
+  // goal check: ray segment crosses goal zone
+  const g=[goal[0]-R,goal[1]-R,goal[2]+2*R,goal[3]+2*R],tg=hit(p,d,g);
+  if(LEVELS[li].circle){const e=tg<=t?tg+R:t,al=thl*Math.PI/180;if(segD(p,{x:p.x+d.x*e,y:p.y+d.y*e},{x:CX,y:CY},{x:CX+RC*Math.sin(al),y:CY-RC*Math.cos(al)})<R+1){die('ZŁAPANY!');return}}
+  if(!started){started=true;lock()}
+  if(tg<=t){p={x:p.x+d.x*(tg+R),y:p.y+d.y*(tg+R)};trail.push({a:from,b:{x:p.x,y:p.y},t:performance.now()});finish();return}
+  p={x:p.x+d.x*t,y:p.y+d.y*t};
+  trail.push({a:from,b:{x:p.x,y:p.y},t:performance.now()});
+}
+function finish(){
+  done=true;lock();
+  if(best===null||time<best){best=time;bests[li]=time;document.getElementById('b').textContent='REKORD '+best.toFixed(2)}
+  msg('META! R = jeszcze raz');mark();
+}
+addEventListener('keydown',e=>{
+  if(e.code=='Space'){e.preventDefault();if(!e.repeat)tp()}
+  if(e.code=='KeyR')reset();
+});
+cv.addEventListener('mousemove',e=>{
+  const b=cv.getBoundingClientRect();
+  mouse.x=(e.clientX-b.left)*W/b.width;mouse.y=(e.clientY-b.top)*H/b.height;
+});
+function draw(){
+  ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
+  if(LEVELS[li].circle){ctx.fillStyle='#031203';ctx.beginPath();ctx.arc(CX,CY,RC,0,7);ctx.fill();ctx.strokeStyle='#33ff66';ctx.lineWidth=2;ctx.stroke();ctx.lineWidth=1}
+  ctx.fillStyle='rgba(255,210,63,.18)';ctx.fillRect(...goal);
+  ctx.strokeStyle='#ffd23f';ctx.strokeRect(...goal);
+  ctx.fillStyle='#ffd23f';ctx.font='16px Courier New';ctx.fillText('META',goal[0]+20,goal[1]+goal[3]/2+5);
+  for(const w of walls)drawW(w);
+  if(LEVELS[li].circle){const a=thl*Math.PI/180;
+    for(let i=0;i<12;i++){ctx.fillStyle='rgba(51,255,102,'+(0.12*(1-i/12)).toFixed(3)+')';ctx.beginPath();ctx.moveTo(CX,CY);ctx.arc(CX,CY,RC,a-(i+1)*.04-Math.PI/2,a-i*.04-Math.PI/2);ctx.fill()}
+    ctx.strokeStyle='#33ff66';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(CX,CY);ctx.lineTo(CX+RC*Math.sin(a),CY-RC*Math.cos(a));ctx.stroke();ctx.lineWidth=1}
+  if(!done){
+    const d=dir(),t=cast(d),tt=Math.min(t,3000);
+    ctx.setLineDash([6,8]);ctx.strokeStyle='#146b2c';ctx.beginPath();
+    ctx.moveTo(p.x,p.y);ctx.lineTo(p.x+d.x*tt,p.y+d.y*tt);ctx.stroke();ctx.setLineDash([]);
+    ctx.beginPath();ctx.arc(p.x+d.x*tt,p.y+d.y*tt,R,0,7);ctx.stroke();
+  }
+  const now=performance.now();
+  trail=trail.filter(s=>now-s.t<1000);
+  ctx.lineCap='round';ctx.lineWidth=R*2;
+  for(const s of trail){
+    ctx.strokeStyle='rgba(51,255,102,'+(0.25*(1-(now-s.t)/1000)).toFixed(3)+')';
+    ctx.beginPath();ctx.moveTo(s.a.x,s.a.y);ctx.lineTo(s.b.x,s.b.y);ctx.stroke();
+  }
+  ctx.lineWidth=1;
+  ctx.fillStyle='#33ff66';ctx.beginPath();ctx.arc(p.x,p.y,R,0,7);ctx.fill();
+  // scanlines
+  ctx.fillStyle='rgba(0,0,0,.18)';for(let y=0;y<H;y+=3)ctx.fillRect(0,y,W,1);
+}
+function lock(){[...lvb.children].forEach(b=>b.disabled=started&&!done)}
+const lvb=document.getElementById('lvl');
+LEVELS.forEach((L,i)=>{const b=document.createElement('button');b.onclick=()=>{li=i;reset();upd();mark();b.blur()};lvb.appendChild(b)});
+function mark(){[...lvb.children].forEach((b,i)=>{b.classList.toggle('cur',i==li);b.innerHTML=LEVELS[i].name+'<br>czas: '+(bests[i]===null?'--':bests[i].toFixed(1))})}
+
+function crush(){if(done)return;for(const w of walls)if(inW(w)){if(LEVELS[li].circle){die('ZGNIECIONY!');return}p={...start};if(started)time+=2;msg('ZGNIECIONY! +2s');setTimeout(()=>{if(!done)msg('SPACJA = teleport')},1200);return}}
+function loop(ts){upd();crush();
+  const dt=(ts-last)/1000;last=ts;
+  if(started&&!done){time+=Math.min(dt,.1);if(LEVELS[li].circle)chase(Math.min(dt,.1))}
+  document.getElementById('t').textContent='CZAS '+time.toFixed(2);
+  draw();requestAnimationFrame(loop);
+}
+reset();mark();requestAnimationFrame(t=>{last=t;loop(t)});
+</script>
+</body>
+</html>
