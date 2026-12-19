@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Teleport Ball</title>
-<meta name="claude:search" content="Retro minimalist 2D browser game prototype. The player is a ball that stands still and teleports with the space key toward the mouse cursor until the nearest wall. Reach the goal zone as fast as possible. Two levels, the second a circular map with a rotating radar line that chases the ball. Similar to a puzzle or speedrun game.">
+<meta name="claude:search" content="Retro minimalist 2D browser game prototype. The player is a ball that stands still and teleports with the space key toward the mouse cursor until the nearest wall. Reach the goal zone as fast as possible. Three levels: a classic barrier map, a circular map with a rotating radar line that chases the ball, and a five-set level where touching the opposite side wall loads the next obstacle layout. Similar to a puzzle or speedrun game.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 :root{--bg:#050a05;--fg:#33ff66;--dim:#146b2c;--wall:#1d8f3f;--goal:#ffd23f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -61,6 +61,27 @@ function chase(dt){
 function pd(p,a,b){const dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1)));return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy)}
 function segD(a,b,c,d){const o=(p,q,r)=>(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x);if(o(a,b,c)*o(a,b,d)<0&&o(c,d,a)*o(c,d,b)<0)return 0;return Math.min(pd(a,c,d),pd(b,c,d),pd(c,a,b),pd(d,a,b))}
 function die(m){reset();msg(m);setTimeout(()=>{if(!started)msg('SPACJA = teleport')},1400)}
+let si=0,side='L';
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const ob=(cx,cy,hw,hh,deg)=>{const a=deg*Math.PI/180;return{cx,cy,hw,hh,ux:Math.cos(a),uy:Math.sin(a),a:0,L:0}};
+function dotSet(){const r=rng(5),o=[],rs=[];for(let i=0;i<90;i++)rs.push(6+54*Math.pow(r(),2.2));rs.sort((a,b)=>b-a);
+ for(let k=0;k<16;k++)for(let t=0;t<300;t++){const rc=12+r()*38,cx=55+rc+r()*(850-2*rc),cy=k%2?600-rc:rc;if(o.every(c=>Math.hypot(c.cx-cx,c.cy-cy)>c.rc+rc+32)){o.push({cx,cy,rc});break}}
+ for(const rc of rs)for(let t=0;t<300;t++){const cx=55+rc+r()*(850-2*rc),cy=30+rc+r()*(540-2*rc);if(o.every(c=>Math.hypot(c.cx-cx,c.cy-cy)>c.rc+rc+32)){o.push({cx,cy,rc});break}}
+ return o}
+function zigSet(){const o=[];for(let i=0;i<6;i++){const ev=i%2==0;o.push(ob(140+140*i,ev?238:362,245,10,ev?-80:-100))}return o}
+function slalomSet(){const o=[];for(let i=0;i<5;i++)o.push({cx:210+135*i,cy:i%2?461.5:138.5,rc:160});return o}
+function lineSet(){const r=rng(11),o=[],seg=[];let tries=0;
+ for(const[x,top,Ln,deg] of [[190,1,200,5],[300,0,210,-6],[420,1,230,-4],[540,0,220,5],[650,1,200,6],[780,0,215,-5]]){const t=deg*Math.PI/180,ux=Math.sin(t),uy=top?Math.cos(t):-Math.cos(t),y0=top?-3:603,A={x,y:y0},Q={x:x+ux*Ln,y:y0+uy*Ln};seg.push([A,Q]);o.push({cx:(A.x+Q.x)/2,cy:(A.y+Q.y)/2,hw:Ln/2,hh:3,ux,uy,a:0,L:0})}
+ while(o.length<34&&tries++<6000){const Ln=34+r()*50,a=r()*Math.PI,cx=95+r()*770,cy=35+r()*530,ux=Math.cos(a),uy=Math.sin(a),A={x:cx-ux*Ln,y:cy-uy*Ln},Q={x:cx+ux*Ln,y:cy+uy*Ln};
+  if(Math.min(A.x,Q.x)<75||Math.max(A.x,Q.x)>885||Math.min(A.y,Q.y)<35||Math.max(A.y,Q.y)>565)continue;
+  if(seg.some(s=>segD(A,Q,s[0],s[1])<52))continue;
+  seg.push([A,Q]);o.push({cx,cy,hw:Ln,hh:3,ux,uy,a:0,L:0})}
+ return o}
+function barSet(){return[[100,0,30,520],[200,0,30,380],[200,460,30,140],[300,0,30,490],[400,0,30,70],[400,150,30,450],[500,0,30,480],[600,0,30,300],[600,380,30,220],[700,90,30,510],[800,0,30,470],[880,120,30,480]]}
+function angSet(){const sg=(x1,y1,x2,y2)=>{const dx=x2-x1,dy=y2-y1,l=Math.hypot(dx,dy);return{cx:(x1+x2)/2,cy:(y1+y2)/2,hw:l/2,hh:4,ux:dx/l,uy:dy/l,a:0,L:0}};
+ return[sg(130,-3,95,470),sg(250,130,200,603),sg(330,-3,300,480),sg(470,160,400,603),sg(545,150,895,150),sg(456,260,835,260),sg(545,370,895,370),sg(421,480,835,480),sg(895,-3,895,480)]}
+function buildSets(){return[barSet(),dotSet(),zigSet(),angSet(),lineSet()]}
+function sideTouch(){const s=p.x<R+.5?'L':p.x>W-R-.5?'R':null;if(!s||s==side)return;side=s;if(si==4){finish();return}si++;upd();msg('ZESTAW '+(si+1)+' / 5')}
 const LEVELS=[
 {name:'1. PROSTY',start:{x:60,y:300},goal:[850,300,90,110],walls:B.concat([
 [200,0,30,380],[200,460,30,140],[400,0,30,70],[400,150,30,450],
@@ -68,11 +89,12 @@ const LEVELS=[
 [700,100,40,40],[720,450,60,40],[780,200,100,30],[310,520,60,30]])},
 {name:'2. RADAR',circle:true,start:{x:CX+200*Math.sin(GAP*Math.PI/180),y:CY-200*Math.cos(GAP*Math.PI/180)},goal:OFF,walls:[]}
 ];
-let li=0,walls=[],goal,start,bests=[null,null];
-function upd(){if(LEVELS[li].circle){walls=[{cx:CX,cy:CY,rc:30}];for(let L=0;L<4;L++)for(const o of layers[L])if(layerAt(o.a,thl)==L)walls.push(o);goal=thl>=720+PG?G:OFF;return}
+LEVELS.push({name:'3. ZESTAWY',start:{x:60,y:300},goal:OFF,walls:[],sets:buildSets()});
+let li=0,walls=[],goal,start,bests=[null,null,null];
+function upd(){if(LEVELS[li].sets){walls=B.concat(LEVELS[li].sets[si]);goal=OFF;return}if(LEVELS[li].circle){walls=[{cx:CX,cy:CY,rc:30}];for(let L=0;L<4;L++)for(const o of layers[L])if(layerAt(o.a,thl)==L)walls.push(o);goal=thl>=720+PG?G:OFF;return}
 const t=performance.now()/1000;walls=LEVELS[li].walls.map(w=>{const m=w[4];if(!m)return w;const o=Math.sin(2*Math.PI*t/m[2]+m[3]);return[w[0]+m[0]*o,w[1]+m[1]*o,w[2],w[3]]})}
 let trail=[],p,time,started,done,best=null,mouse={x:W/2,y:H/2},last=0;
-function reset(){const L=LEVELS[li];goal=L.goal;start=L.start;best=bests[li];document.getElementById('b').textContent='REKORD '+(best===null?'--':best.toFixed(2));trail=[];p={...start};if(L.circle){gen();thl=0;pphi=pol(p.x,p.y);thb=pphi}upd();lock();time=0;started=false;done=false;msg('SPACJA = teleport');lock()}
+function reset(){const L=LEVELS[li];goal=L.goal;start=L.start;best=bests[li];document.getElementById('b').textContent='REKORD '+(best===null?'--':best.toFixed(2));trail=[];p={...start};if(L.circle){gen();thl=0;pphi=pol(p.x,p.y);thb=pphi}si=0;side='L';upd();lock();time=0;started=false;done=false;msg(L.sets?'ZESTAW 1 / 5':'SPACJA = teleport');lock()}
 function msg(s){document.getElementById('msg').textContent=s}
 // ray vs rect (slab), returns entry t or Infinity
 function hit(o,d,r){
@@ -107,7 +129,7 @@ function tp(){
   if(LEVELS[li].circle){const e=tg<=t?tg+R:t,al=thl*Math.PI/180;if(segD(p,{x:p.x+d.x*e,y:p.y+d.y*e},{x:CX,y:CY},{x:CX+RC*Math.sin(al),y:CY-RC*Math.cos(al)})<R+1){die('ZŁAPANY!');return}}
   if(!started){started=true;lock()}
   if(tg<=t){p={x:p.x+d.x*(tg+R),y:p.y+d.y*(tg+R)};trail.push({a:from,b:{x:p.x,y:p.y},t:performance.now()});finish();return}
-  p={x:p.x+d.x*t,y:p.y+d.y*t};
+  p={x:p.x+d.x*t,y:p.y+d.y*t};if(LEVELS[li].sets&&t>1)sideTouch();
   trail.push({a:from,b:{x:p.x,y:p.y},t:performance.now()});
 }
 function finish(){
